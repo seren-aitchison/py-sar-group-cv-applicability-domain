@@ -7,24 +7,19 @@ results_dir = Path("results")
 results_dir.mkdir(parents=True, exist_ok=True)
 rng = np.random.default_rng(42)
 
-n_series = 12
-n_per_series = 15
+n_series, n_per_series, n_desc = 12, 15, 30
 n_cmpd = n_series * n_per_series
-n_desc = 30
-
 series = np.repeat([f"SER_{i:02d}" for i in range(1, n_series + 1)], n_per_series)
 series_shift = {f"SER_{i:02d}": rng.normal(0.0, 0.6) for i in range(1, n_series + 1)}
 X = rng.normal(0.0, 1.0, size=(n_cmpd, n_desc))
 pic50 = 6.2 + np.array([series_shift[s] for s in series]) + 0.45 * X[:, 0] - 0.35 * X[:, 1] + rng.normal(0.0, 0.35, n_cmpd)
 
-# Applicability domain: mean Euclidean distance to other compounds in standardized descriptor space
 X_std = (X - X.mean(axis=0)) / np.where(X.std(axis=0) == 0, 1.0, X.std(axis=0))
 dist_mat = np.linalg.norm(X_std[:, None, :] - X_std[None, :, :], axis=2)
 np.fill_diagonal(dist_mat, np.nan)
 mean_dist = np.nanmean(dist_mat, axis=1)
 ad_cutoff = float(np.percentile(mean_dist, 95))
 
-# 6-fold series-grouped ridge prediction (closed-form ridge with fold-isolated scaling)
 unique_series = rng.permutation(np.unique(series))
 series_to_fold = {s: (idx % 6) for idx, s in enumerate(unique_series)}
 folds = np.array([series_to_fold[s] for s in series])
@@ -35,15 +30,11 @@ for f in range(6):
     te = folds == f
     mu = X[tr].mean(axis=0)
     sd = np.where(X[tr].std(axis=0) == 0, 1.0, X[tr].std(axis=0))
-    X_tr = (X[tr] - mu) / sd
-    X_te = (X[te] - mu) / sd
-    y_tr = pic50[tr]
-
-    X_tr_aug = np.column_stack([np.ones(len(y_tr)), X_tr])
-    X_te_aug = np.column_stack([np.ones(len(te.nonzero()[0])), X_te])
+    X_tr = np.column_stack([np.ones(tr.sum()), (X[tr] - mu) / sd])
+    X_te = np.column_stack([np.ones(te.sum()), (X[te] - mu) / sd])
     pen = np.diag([0.0] + [10.0] * n_desc)
-    beta = np.linalg.solve(X_tr_aug.T @ X_tr_aug + pen, X_tr_aug.T @ y_tr)
-    oof_pred[te] = X_te_aug @ beta
+    beta = np.linalg.solve(X_tr.T @ X_tr + pen, X_tr.T @ pic50[tr])
+    oof_pred[te] = X_te @ beta
 
 rmse = float(np.sqrt(np.mean((pic50 - oof_pred) ** 2)))
 r2 = float(1.0 - np.sum((pic50 - oof_pred) ** 2) / np.sum((pic50 - pic50.mean()) ** 2))

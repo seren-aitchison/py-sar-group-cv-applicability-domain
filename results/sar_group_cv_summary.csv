@@ -1,0 +1,2 @@
+n_compounds,n_series,group_cv_rmse,group_cv_r2,ad_95_cutoff,n_outside_ad
+180,12,0.7591,0.1463,8.3751,9
